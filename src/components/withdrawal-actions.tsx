@@ -11,16 +11,22 @@ import {
   fulfillWithdrawalAction,
   rejectWithdrawalAction,
 } from "@/lib/actions/withdrawals";
+import { needsCode } from "@/lib/payout-modes";
 
 type Status = "pending" | "approved" | "sent" | "rejected";
 
 export function WithdrawalActions({
   redemptionId,
   status,
+  mode,
 }: {
   redemptionId: string;
   status: Status;
+  mode: string | null;
 }) {
+  // Gift cards are fulfilled with a code the app shows the user; bank/PayPal/
+  // top-up payouts are just marked paid (the app shows "Delivered").
+  const codeMode = needsCode(mode);
   const [code, setCode] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +62,11 @@ export function WithdrawalActions({
       }
       setCode("");
       router.refresh();
-      toast.success("Marked sent — the user can now see this code in-app");
+      toast.success(
+        codeMode
+          ? "Marked sent — the user can now see this code in-app"
+          : "Marked paid — the user sees it as delivered",
+      );
     });
   }
 
@@ -86,23 +96,51 @@ export function WithdrawalActions({
           </Button>
         )}
 
-        <form onSubmit={runFulfill} className="flex flex-wrap items-end gap-2">
+        <form
+          onSubmit={(e) => {
+            if (
+              !codeMode &&
+              !window.confirm("Mark this payout as paid? Only do this after the money has actually been sent.")
+            ) {
+              e.preventDefault();
+              return;
+            }
+            runFulfill(e);
+          }}
+          className="flex flex-wrap items-end gap-2"
+        >
           <div className="min-w-[220px] flex-1">
-            <Field
-              label="Gift-card code"
-              htmlFor="code"
-              hint="Marks this sent — the app reveals it to the user"
-            >
-              <Input
-                id="code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="XXXX-XXXX-XXXX"
-              />
-            </Field>
+            {codeMode ? (
+              <Field
+                label="Gift-card code"
+                htmlFor="code"
+                hint="Marks this sent — the app reveals it to the user"
+              >
+                <Input
+                  id="code"
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="XXXX-XXXX-XXXX"
+                />
+              </Field>
+            ) : (
+              <Field
+                label="Payment reference (optional)"
+                htmlFor="code"
+                hint="UTR / transaction ID — kept in this dashboard's history only, never shown to the user"
+              >
+                <Input
+                  id="code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. UTR 412345678901"
+                />
+              </Field>
+            )}
           </div>
           <Button type="submit" disabled={pending}>
-            {pending ? "Working…" : "Mark sent"}
+            {pending ? "Working…" : codeMode ? "Mark sent" : "Mark paid"}
           </Button>
         </form>
 

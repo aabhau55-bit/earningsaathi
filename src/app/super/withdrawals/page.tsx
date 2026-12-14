@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/cn";
+import { destinationSummary, modeLabel } from "@/lib/payout-modes";
 
 type RedemptionRow = {
   id: string;
@@ -35,21 +36,8 @@ const STATUS_TONE: Record<string, "good" | "critical" | "blue" | "neutral"> = {
   rejected: "critical",
 };
 
-function destinationSummary(
-  mode: string | null,
-  details: Record<string, string> | null,
-): string {
-  if (!details) return "—";
-  if (mode === "upi") return `UPI ${details.upi ?? "—"}${details.name ? ` (${details.name})` : ""}`;
-  if (mode === "google_play" || mode === "infixmart") {
-    return details.email ?? details.phone ?? "—";
-  }
-  return "—";
-}
-
-// Direct read against PrizeUp's real redemptions table — the exact same
-// queue described in supabase/FULFILLMENT.md, oldest first. Read-only for
-// now: no approve/reject actions wired up yet.
+// Direct read against PrizeUp's real redemptions table, oldest first.
+// Approve / fulfil / reject live on the detail page (/super/withdrawals/[id]).
 export default async function WithdrawalsPage({
   searchParams,
 }: {
@@ -104,7 +92,10 @@ export default async function WithdrawalsPage({
       key: "destination",
       header: "Destination",
       render: (r) => (
-        <span className="text-xs text-muted">{destinationSummary(r.mode, r.details)}</span>
+        <div className="min-w-0">
+          <div className="text-xs text-ink-2">{modeLabel(r.mode)}</div>
+          <div className="truncate text-xs text-muted">{destinationSummary(r.mode, r.details)}</div>
+        </div>
       ),
     },
     {

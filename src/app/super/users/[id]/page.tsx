@@ -63,6 +63,8 @@ export default async function UserDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  // A malformed id would make Postgres throw (uuid cast) and show the error page.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const supabase = await createClient();
 
   const [profiles, transactions, redemptions, adjustmentsRes] = await Promise.all([

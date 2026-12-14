@@ -49,6 +49,17 @@ function growboltContentSecurityPolicy(isDev: boolean): string {
 }
 
 const nextConfig: NextConfig = {
+  // The legal pages used to be static .html files, and those URLs are still
+  // out there: in the PrizeUp app's privacy/terms screens and (possibly) in
+  // the Play Console's privacy-policy / account-deletion fields. A 404 there
+  // is a Play policy problem, so keep the old addresses alive permanently.
+  async redirects() {
+    return [
+      { source: "/privacy-policy.html", destination: "/privacy-policy", permanent: true },
+      { source: "/terms.html", destination: "/terms", permanent: true },
+      { source: "/how-to-delete.html", destination: "/how-to-delete", permanent: true },
+    ];
+  },
   // "/auth" is exact, so the POST /auth/signout route handler is untouched —
   // it only catches the bare OAuth redirect landing URL. /prizeup and /i are
   // app-link redirect pages that use Android intents and must stay as static

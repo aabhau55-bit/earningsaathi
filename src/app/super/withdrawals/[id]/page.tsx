@@ -7,6 +7,9 @@ import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { WithdrawalActions } from "@/components/withdrawal-actions";
+import { DETAIL_LABELS, modeLabel } from "@/lib/payout-modes";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Redemption = {
   id: string;
@@ -43,21 +46,14 @@ const STATUS_TONE: Record<string, "good" | "critical" | "blue" | "neutral"> = {
   rejected: "critical",
 };
 
-// Payout `details` is jsonb with a shape that depends on `mode` (upi vs.
-// google_play/infixmart) — labeled generically here so any shape renders.
-const DETAIL_LABELS: Record<string, string> = {
-  upi: "UPI ID",
-  name: "Account name",
-  email: "Email",
-  phone: "Phone",
-};
-
 export default async function WithdrawalDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  // A malformed id would make Postgres throw (uuid cast) and show the error page.
+  if (!UUID_RE.test(id)) notFound();
   const supabase = await createClient();
 
   const [rows, actionsRes] = await Promise.all([
@@ -148,7 +144,7 @@ export default async function WithdrawalDetailPage({
       <Card>
         <CardHeader
           title="Payout details"
-          description={redemption.mode ? redemption.mode.replace("_", " ") : "No mode on file"}
+          description={modeLabel(redemption.mode)}
         />
         <CardBody className="space-y-4">
           {detailEntries.length > 0 ? (
@@ -158,7 +154,7 @@ export default async function WithdrawalDetailPage({
                   <dt className="text-xs font-medium uppercase tracking-wide text-muted">
                     {DETAIL_LABELS[key] ?? key}
                   </dt>
-                  <dd className="mt-0.5 text-sm text-ink">{value}</dd>
+                  <dd className="mt-0.5 break-all text-sm text-ink">{String(value ?? "—")}</dd>
                 </div>
               ))}
             </dl>
@@ -176,7 +172,11 @@ export default async function WithdrawalDetailPage({
         </CardBody>
       </Card>
 
-      <WithdrawalActions redemptionId={redemption.id} status={redemption.status} />
+      <WithdrawalActions
+        redemptionId={redemption.id}
+        status={redemption.status}
+        mode={redemption.mode}
+      />
 
       {actions.length > 0 && (
         <div className="space-y-3">

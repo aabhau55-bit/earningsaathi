@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { prizeupTransaction } from "@/lib/prizeup/db";
 import { requireSuperAdmin } from "@/lib/actions/guard";
+import { needsCode } from "@/lib/payout-modes";
 
 export type WithdrawalActionResult = { ok: true } | { ok: false; error: string };
 
@@ -52,24 +53,29 @@ export async function approveWithdrawalAction(
   return { ok: true };
 }
 
-// Sets the real gift-card code and marks it sent — the app reveals the code
-// to the user the moment status = 'sent' AND code IS NOT NULL.
+// Marks a redemption sent. What `value` means depends on the payout mode
+// (decided from the row itself, not the caller):
+//   gift-card modes — the real code; required. The app reveals it the moment
+//                     status = 'sent' AND code IS NOT NULL.
+//   money/top-up    — an optional payment reference (UTR, PayPal txn id). It
+//                     goes in our own audit note, NEVER in `code` — the app
+//                     would otherwise show it to the user as a gift code.
 export async function fulfillWithdrawalAction(
   redemptionId: string,
-  code: string,
+  value: string,
 ): Promise<WithdrawalActionResult> {
-  const trimmedCode = code.trim();
-  if (!trimmedCode) return { ok: false, error: "Enter the gift-card code" };
+  const trimmed = value.trim();
 
   const guard = await requireSuperAdmin();
   if (!guard.ok) return guard;
 
   const supabase = await createClient();
 
+  let codeMode = true;
   try {
     await prizeupTransaction(async (query) => {
-      const [row] = await query<{ status: string }>(
-        `select status from redemptions where id = $1 for update`,
+      const [row] = await query<{ status: string; mode: string | null }>(
+        `select status, mode from redemptions where id = $1 for update`,
         [redemptionId],
       );
       if (!row) throw new Error("Redemption not found");
@@ -77,22 +83,30 @@ export async function fulfillWithdrawalAction(
       if (row.status === "rejected") {
         throw new Error("Already rejected — can't fulfill");
       }
+      codeMode = needsCode(row.mode);
+      if (codeMode && !trimmed) throw new Error("Enter the gift-card code");
       await query(
-        `update redemptions set status = 'sent', code = $2 where id = $1`,
-        [redemptionId, trimmedCode],
+        codeMode
+          ? `update redemptions set status = 'sent', code = $2 where id = $1`
+          : `update redemptions set status = 'sent' where id = $1`,
+        codeMode ? [redemptionId, trimmed] : [redemptionId],
       );
     });
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Failed" };
   }
 
-  // Don't duplicate the real code into a second database — just record that
-  // this admin fulfilled it.
-  await supabase.from("withdrawal_actions").insert({
+  // Don't duplicate a real gift code into a second database — but a payment
+  // reference isn't secret and is exactly what the audit trail needs.
+  const { error: auditError } = await supabase.from("withdrawal_actions").insert({
     admin_id: guard.caller.id,
     prizeup_redemption_id: redemptionId,
     action: "sent",
+    note: !codeMode && trimmed ? `Ref: ${trimmed}` : null,
   });
+  if (auditError) {
+    console.error("withdrawal_actions insert failed (sent):", auditError.message);
+  }
 
   revalidateWithdrawal(redemptionId);
   return { ok: true };
